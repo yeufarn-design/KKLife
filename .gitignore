@@ -7,3 +7,4 @@ coverage/
 .env*
 !.env.example
 KKjson/
+firebase-applet-config.json

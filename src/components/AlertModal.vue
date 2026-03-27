@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { t } from '../i18n';
+
 const props = defineProps<{
   title: string;
   message: string;
@@ -22,7 +24,7 @@ defineEmits(['close']);
       <p class="text-slate-600 text-sm mb-6 leading-relaxed">{{ message }}</p>
       <button @click="$emit('close')" 
               class="w-full py-3 bg-slate-100 hover:bg-slate-200 rounded-xl font-black text-slate-600 transition">
-        我知道了
+        {{ t.gotIt }}
       </button>
     </div>
   </div>

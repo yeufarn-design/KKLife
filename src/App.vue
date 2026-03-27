@@ -2,6 +2,7 @@
 import { ref, onMounted, onUnmounted, watch, computed, toRaw, nextTick } from 'vue';
 import { auth, loginWithGoogle, logout, onAuthStateChanged, db, handleFirestoreError, OperationType, isConfigMissing } from './firebase';
 import { doc, getDoc, setDoc, onSnapshot, serverTimestamp } from 'firebase/firestore';
+import { t, setLanguage, getLanguage, type Language } from './i18n';
 import Mounjaro from './components/Mounjaro.vue';
 import Tutor from './components/Tutor.vue';
 import Car from './components/Car.vue';
@@ -13,6 +14,7 @@ import ConfirmModal from './components/ConfirmModal.vue';
 const isMenuOpen = ref(false);
 const activePage = ref(localStorage.getItem('lastActivePage') || 'mounjaro');
 const syncStatus = ref('loading');
+const syncTimeout = ref<any>(null);
 const versions = ref<any>({});
 const currentUser = ref<any>(null);
 const unsubscribeData = ref<any>(null);
@@ -34,13 +36,48 @@ const DEFAULT_DATA = {
 
 const allData = ref(JSON.parse(JSON.stringify(DEFAULT_DATA)));
 
-const pageTitles: Record<string, string> = {
-  mounjaro: '猛健樂記錄幫手',
-  tutor: '家教管家',
-  car: '汽車油耗統計',
-  accounting: '生活記帳模組',
-  pending: '擴充功能'
+const ensureDataStructure = (data: any) => {
+  if (!data || typeof data !== 'object') return JSON.parse(JSON.stringify(DEFAULT_DATA));
+  
+  const safeData = JSON.parse(JSON.stringify(DEFAULT_DATA));
+  
+  if (data.mounjaro && typeof data.mounjaro === 'object') {
+    safeData.mounjaro = {
+      users: Array.isArray(data.mounjaro.users) ? data.mounjaro.users : safeData.mounjaro.users,
+      pens: Array.isArray(data.mounjaro.pens) ? data.mounjaro.pens : safeData.mounjaro.pens
+    };
+  }
+  
+  if (data.car && typeof data.car === 'object') {
+    safeData.car = {
+      vehicles: Array.isArray(data.car.vehicles) ? data.car.vehicles : safeData.car.vehicles,
+      records: Array.isArray(data.car.records) ? data.car.records : safeData.car.records
+    };
+  }
+  
+  if (data.tutor && typeof data.tutor === 'object') {
+    safeData.tutor = {
+      currentStudentId: data.tutor.currentStudentId !== undefined ? data.tutor.currentStudentId : safeData.tutor.currentStudentId,
+      currentYearMonth: data.tutor.currentYearMonth || safeData.tutor.currentYearMonth,
+      config: {
+        tutors: Array.isArray(data.tutor.config?.tutors) ? data.tutor.config.tutors : safeData.tutor.config.tutors,
+        students: Array.isArray(data.tutor.config?.students) ? data.tutor.config.students : safeData.tutor.config.students
+      },
+      sessions: Array.isArray(data.tutor.sessions) ? data.tutor.sessions : safeData.tutor.sessions,
+      payments: Array.isArray(data.tutor.payments) ? data.tutor.payments : safeData.tutor.payments
+    };
+  }
+  
+  return safeData;
 };
+
+const pageTitles = computed<Record<string, string>>(() => ({
+  mounjaro: t.value.moduleMounjaro,
+  tutor: t.value.moduleTutor,
+  car: t.value.moduleCar,
+  accounting: t.value.moduleAccounting,
+  pending: t.value.modulePending
+}));
 
 const deleteModal = ref({ show: false, type: '', target: null as any, index: null as number | null, data: null as any });
 const alertModal = ref({ show: false, title: '', message: '', type: 'info' as any });
@@ -72,7 +109,7 @@ const confirmDelete = () => {
     if (idx !== -1) allData.value.mounjaro.pens.splice(idx, 1);
   }
   deleteModal.value.show = false;
-  showAlert('刪除成功', '資料已從系統中移除。', 'success');
+  showAlert(t.value.confirmDelete, t.value.confirmDeleteMsg, 'success');
 };
 
 const handlePromptConfirm = (val: string) => {
@@ -102,7 +139,8 @@ const fetchData = async () => {
   const local = localStorage.getItem('guestData');
   if (local) {
     try {
-      allData.value = JSON.parse(local);
+      const parsed = JSON.parse(local);
+      allData.value = ensureDataStructure(parsed);
       syncStatus.value = 'synced';
     } catch (e) {
       allData.value = JSON.parse(JSON.stringify(DEFAULT_DATA));
@@ -138,7 +176,7 @@ const saveData = async () => {
         handleFirestoreError(err, OperationType.WRITE, `userData/${currentUser.value.uid}`);
       } catch (fErr: any) {
         lastError.value = fErr.message;
-        showAlert('同步失敗', '無法將資料儲存至雲端，請檢查您的權限或網路連線。', 'error');
+        showAlert(t.value.syncError, t.value.syncErrorMsg, 'error');
       }
     }
     return;
@@ -154,22 +192,22 @@ const saveData = async () => {
 
 const handleLogin = async () => {
   if (isConfigMissing) {
-    showAlert('設定未完成', 'Firebase 設定尚未完成。請先在專案設定中填入正確的 Firebase API 金鑰。', 'error');
+    showAlert(t.value.settingIncomplete, t.value.settingIncompleteMsg, 'error');
     return;
   }
   try {
     await loginWithGoogle();
   } catch (err: any) {
     console.error('Login error:', err);
-    let msg = '無法透過 Google 登入，請稍後再試。';
+    let msg = t.value.loginErrorMsg;
     if (err.code === 'auth/popup-blocked') {
-      msg = '登入視窗被瀏覽器攔截，請允許彈出視窗後再試一次。';
+      msg = t.value.loginBlocked;
     } else if (err.code === 'auth/network-request-failed') {
-      msg = '網路連線失敗，請檢查您的網路設定。';
+      msg = t.value.networkError;
     } else if (err.message?.includes('cross-origin')) {
-      msg = '由於瀏覽器安全限制（如 Safari 阻擋第三方 Cookie），登入失敗。請嘗試點擊右上角「在新分頁開啟」後再登入。';
+      msg = t.value.crossOriginError;
     }
-    showAlert('登入失敗', msg, 'error');
+    showAlert(t.value.loginError, msg, 'error');
   }
 };
 
@@ -201,7 +239,8 @@ const setupCloudSync = (user: any) => {
       
       if (currentLocal !== incomingCloud) {
         isRemoteUpdate.value = true;
-        allData.value = JSON.parse(incomingCloud);
+        const parsed = JSON.parse(incomingCloud);
+        allData.value = ensureDataStructure(parsed);
         nextTick(() => {
           isRemoteUpdate.value = false;
         });
@@ -213,9 +252,9 @@ const setupCloudSync = (user: any) => {
       const hasLocalData = localData.mounjaro.pens.length > 0 || localData.car.records.length > 0 || localData.tutor.sessions.length > 0;
       
       if (hasLocalData) {
-        showConfirm('雲端同步', '偵測到本地已有資料，是否要將資料同步至雲端？', async () => {
+        showConfirm(t.value.cloudSync, t.value.cloudSyncMsg, async () => {
           await saveData();
-          showAlert('同步成功', '您的資料已成功備份至雲端。', 'success');
+          showAlert(t.value.syncSuccess, t.value.syncSuccessMsg, 'success');
         });
       }
     }
@@ -225,7 +264,7 @@ const setupCloudSync = (user: any) => {
       handleFirestoreError(err, OperationType.GET, `userData/${user.uid}`);
     } catch (fErr: any) {
       lastError.value = fErr.message;
-      showAlert('同步錯誤', '讀取雲端資料時發生錯誤。', 'error');
+      showAlert(t.value.syncError, t.value.syncErrorMsg, 'error');
     }
   });
 };
@@ -239,36 +278,54 @@ const handleBeforeUnload = () => {
 };
 
 onMounted(() => {
+  console.log('App mounted, initializing...');
   fetchConfig();
   
   window.addEventListener('beforeunload', handleBeforeUnload);
   
-  onAuthStateChanged(auth, async (user) => {
-    currentUser.value = user;
-    if (user) {
-      // Save user profile
-      try {
-        await setDoc(doc(db, 'users', user.uid), {
-          uid: user.uid,
-          email: user.email,
-          displayName: user.displayName,
-          photoURL: user.photoURL,
-          lastLogin: new Date().toISOString()
-        }, { merge: true });
-      } catch (err) {
-        try {
-          handleFirestoreError(err, OperationType.WRITE, `users/${user.uid}`);
-        } catch (fErr: any) {
-          lastError.value = fErr.message;
-        }
-      }
-      
-      setupCloudSync(user);
-    } else {
-      if (unsubscribeData.value) unsubscribeData.value();
-      fetchData(); // Load guest data from localStorage
+  // Safety timeout: if sync takes too long, fallback to guest mode
+  syncTimeout.value = setTimeout(() => {
+    if (syncStatus.value === 'loading') {
+      console.warn('Sync timeout reached, falling back to guest mode');
+      syncStatus.value = 'synced';
+      if (!currentUser.value) fetchData();
     }
-  });
+  }, 8000);
+
+  if (auth) {
+    console.log('Firebase Auth detected, setting up listener...');
+    onAuthStateChanged(auth, async (user) => {
+      console.log('Auth state changed:', user ? 'Logged in' : 'Guest');
+      if (syncTimeout.value) clearTimeout(syncTimeout.value);
+      
+      currentUser.value = user;
+      if (user) {
+        // Save user profile
+        try {
+          await setDoc(doc(db, 'users', user.uid), {
+            uid: user.uid,
+            email: user.email,
+            displayName: user.displayName,
+            photoURL: user.photoURL,
+            lastLogin: new Date().toISOString()
+          }, { merge: true });
+        } catch (err) {
+          try {
+            handleFirestoreError(err, OperationType.WRITE, `users/${user.uid}`);
+          } catch (fErr: any) {
+            lastError.value = fErr.message;
+          }
+        }
+        
+        setupCloudSync(user);
+      } else {
+        if (unsubscribeData.value) unsubscribeData.value();
+        fetchData(); // Load guest data from localStorage
+      }
+    });
+  } else {
+    fetchData(); // Load guest data if Firebase is not initialized
+  }
 });
 
 onUnmounted(() => {
@@ -314,20 +371,23 @@ const exportAll = () => {
 const importAll = (e: any) => {
   const r = new FileReader();
   r.onload = (ev: any) => {
-    allData.value = JSON.parse(ev.target.result);
-    alert('✅ 全局數據已還原');
+    try {
+      const parsed = JSON.parse(ev.target.result);
+      allData.value = ensureDataStructure(parsed);
+      showAlert(t.value.success, '✅ 全局數據已還原', 'success');
+    } catch (err) {
+      showAlert(t.value.error, '導入失敗：格式不正確', 'error');
+    }
   };
   r.readAsText(e.target.files[0]);
 };
 
 const clearModule = () => {
   const p = activePage.value;
-  openDeleteModal('module', null, null, { name: pageTitles[p] });
+  openDeleteModal('module', null, null, { name: pageTitles.value[p] });
   // Override confirm for module reset
   deleteModal.value.type = 'module';
-  deleteModal.value.data = { name: pageTitles[p] };
-  
-  // We need a special handler for module reset, or just use the existing confirmDelete with logic
+  deleteModal.value.data = { name: pageTitles.value[p] };
 };
 
 const confirmModuleReset = () => {
@@ -346,7 +406,7 @@ const confirmModuleReset = () => {
     };
   }
   deleteModal.value.show = false;
-  showAlert('重置成功', `[${pageTitles[p]}] 模組已恢復初始狀態。`, 'success');
+  showAlert(t.value.confirmReset, t.value.confirmResetMsg.replace('{name}', pageTitles.value[p]), 'success');
 };
 
 const handleConfirmAction = () => {
@@ -387,14 +447,14 @@ const handleConfirmModal = () => {
       <div class="flex items-center gap-1">
         <div v-if="!currentUser" class="flex flex-col items-end gap-1">
           <button @click="handleLogin" class="px-3 py-1 rounded-full bg-white/10 hover:bg-white/20 border border-white/20 transition text-[10px] font-black">
-            Google 登入
+            {{ t.login }}
           </button>
-          <button @click="showAlert('登入幫助', '如果您在 iPhone 或 Safari 上無法登入，請點擊右上角的「在新分頁開啟」圖示後再試一次。這是因為瀏覽器限制了在小視窗中的登入行為。', 'info')" class="text-[8px] text-blue-300 underline opacity-60 hover:opacity-100">
-            登入有問題？
+          <button @click="showAlert(t.loginHelp, '如果您在 iPhone 或 Safari 上無法登入，請點擊右上角的「在新分頁開啟」圖示後再試一次。這是因為瀏覽器限制了在小視窗中的登入行為。', 'info')" class="text-[8px] text-blue-300 underline opacity-60 hover:opacity-100">
+            {{ t.loginHelp }}
           </button>
         </div>
         <button v-else @click="handleLogout" class="px-3 py-1 rounded-full bg-white/5 hover:bg-white/10 border border-white/10 transition text-[10px] font-black opacity-60">
-          登出
+          {{ t.logout }}
         </button>
       </div>
       <div class="flex items-center gap-2 px-3 py-1.5 rounded-full bg-blue-900/50 border border-blue-400/30 shadow-inner">
@@ -404,10 +464,10 @@ const handleConfirmModal = () => {
         </span>
         <span class="text-[10px] font-black tracking-tighter uppercase flex items-center gap-1" :class="syncStatus === 'synced' ? 'text-emerald-400' : (syncStatus === 'pending' ? 'text-amber-400' : 'text-rose-400')">
           <i class="fa-solid" :class="syncStatus === 'synced' ? 'fa-cloud-check' : (syncStatus === 'pending' ? 'fa-clock' : 'fa-cloud-arrow-up animate-bounce')"></i>
-          {{ syncStatus === 'synced' ? '雲端已同步' : (syncStatus === 'pending' ? '等待同步 (10s)' : '同步中...') }}
+          {{ syncStatus === 'synced' ? t.synced : (syncStatus === 'pending' ? t.pendingSync : t.syncing) }}
         </span>
         <button v-if="syncStatus === 'pending'" @click="saveData" class="ml-1 text-[9px] bg-amber-400 text-blue-900 px-1.5 py-0.5 rounded font-black hover:bg-amber-300 transition shadow-sm border border-amber-600/30">
-          立即同步
+          {{ t.syncNow }}
         </button>
       </div>
     </div>
@@ -415,7 +475,7 @@ const handleConfirmModal = () => {
 
     <aside v-if="isMenuOpen" class="fixed inset-0 z-[60] flex">
       <div class="w-64 bg-slate-900 text-white shadow-2xl p-6 flex flex-col gap-4 border-r border-blue-900/50">
-        <h2 class="text-xl font-black border-b border-slate-700 pb-4 text-amber-500 tracking-widest">選單</h2>
+        <h2 class="text-xl font-black border-b border-slate-700 pb-4 text-amber-500 tracking-widest">{{ t.menu }}</h2>
         <nav class="flex flex-col gap-2 text-sm overflow-y-auto">
           <div v-for="(title, key) in pageTitles" :key="key" @click="changePage(key)"
             :class="activePage === key ? 'bg-amber-500 text-blue-900 font-bold' : 'hover:bg-blue-800'"
@@ -423,22 +483,35 @@ const handleConfirmModal = () => {
             <i :class="getIcon(key)" class="w-5 text-center"></i> {{ title }}
           </div>
         </nav>
+        
+        <div class="mt-4 pt-4 border-t border-slate-700">
+          <div class="flex flex-col gap-2">
+            <button v-for="lang in (['zh-TW', 'ja', 'en'] as Language[])" :key="lang"
+              @click="setLanguage(lang)"
+              :class="getLanguage() === lang ? 'text-amber-500 font-bold' : 'text-slate-400 hover:text-white'"
+              class="text-xs text-left px-2 py-1 transition-colors">
+              <i class="fa-solid fa-language mr-2"></i>
+              {{ lang === 'zh-TW' ? '繁體中文' : (lang === 'ja' ? '日本語' : 'English') }}
+            </button>
+          </div>
+        </div>
+
         <div class="mt-auto pt-4 border-t border-slate-700 text-[10px] opacity-60 space-y-2">
           <div class="text-blue-300 font-bold">App {{ versions.detail }}</div>
-          <div>作者: yeufarn by Gemini 3 Flash</div>
-          <button @click="exportAll" class="text-emerald-400 block hover:underline mt-4">導出全局備份</button>
-          <label class="text-blue-400 block cursor-pointer hover:underline">導入全局備份<input type="file" class="hidden" @change="importAll"></label>
+          <div>{{ t.author }}: yeufarn by Gemini 3 Flash</div>
+          <button @click="exportAll" class="text-emerald-400 block hover:underline mt-4">{{ t.exportBackup }}</button>
+          <label class="text-blue-400 block cursor-pointer hover:underline">{{ t.importBackup }}<input type="file" class="hidden" @change="importAll"></label>
         </div>
       </div>
       <div @click="isMenuOpen = false" class="flex-1 bg-blue-900/40 backdrop-blur-sm"></div>
     </aside>
 
-    <main class="p-3 md:p-6 max-w-5xl mx-auto flex-1 w-full pb-10">
-      <Mounjaro v-if="activePage === 'mounjaro'" :data="allData.mounjaro" @open-delete="openDeleteModal" @show-alert="showAlert" />
-      <Tutor v-if="activePage === 'tutor'" :data="allData.tutor" @open-delete="openDeleteModal" @show-alert="showAlert" @show-prompt="showPrompt" @show-confirm="showConfirm" />
-      <Car v-if="activePage === 'car'" :data="allData.car" @open-delete="openDeleteModal" @show-alert="showAlert" @show-confirm="showConfirm" />
-      <div v-if="activePage === 'accounting'" class="p-10 text-center text-slate-400 font-bold">記帳模組開發中...</div>
-      <div v-if="activePage === 'pending'" class="p-10 text-center text-slate-400 font-bold">擴充功能開發中...</div>
+    <main v-if="allData" class="p-3 md:p-6 max-w-5xl mx-auto flex-1 w-full pb-10">
+      <Mounjaro v-if="activePage === 'mounjaro' && allData.mounjaro" :data="allData.mounjaro" @open-delete="openDeleteModal" @show-alert="showAlert" />
+      <Tutor v-if="activePage === 'tutor' && allData.tutor" :data="allData.tutor" @open-delete="openDeleteModal" @show-alert="showAlert" @show-prompt="showPrompt" @show-confirm="showConfirm" />
+      <Car v-if="activePage === 'car' && allData.car" :data="allData.car" @open-delete="openDeleteModal" @show-alert="showAlert" @show-confirm="showConfirm" />
+      <div v-if="activePage === 'accounting'" class="p-10 text-center text-slate-400 font-bold">{{ t.developing.replace('{name}', t.moduleAccounting) }}</div>
+      <div v-if="activePage === 'pending'" class="p-10 text-center text-slate-400 font-bold">{{ t.developing.replace('{name}', t.modulePending) }}</div>
     </main>
 
     <DeleteModal v-if="deleteModal.show" :modal="deleteModal" @close="deleteModal.show = false" @confirm="handleConfirmAction" />
@@ -449,7 +522,7 @@ const handleConfirmModal = () => {
     <footer class="p-6 border-t border-blue-100 bg-white/80 backdrop-blur">
       <div class="max-w-5xl mx-auto flex justify-end">
         <button @click="clearModule" class="text-slate-400 text-[11px] md:text-xs font-bold underline flex items-center gap-1 hover:text-rose-600 transition p-2">
-          <i class="fa-solid fa-trash-can"></i> 重置 [{{ pageTitles[activePage] }}] 模組資料
+          <i class="fa-solid fa-trash-can"></i> {{ t.resetModule.replace('{name}', pageTitles[activePage]) }}
         </button>
       </div>
     </footer>

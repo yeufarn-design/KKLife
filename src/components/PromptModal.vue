@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue';
+import { t } from '../i18n';
 
 const props = defineProps<{
   title: string;
@@ -25,8 +26,8 @@ const handleConfirm = () => {
              class="w-full border-2 border-slate-100 rounded-xl p-3 text-sm font-black outline-blue-500 mb-6 bg-slate-50"
              @keyup.enter="handleConfirm">
       <div class="flex gap-2">
-        <button @click="$emit('close')" class="flex-1 py-3 bg-slate-100 rounded-xl font-black text-slate-400">取消</button>
-        <button @click="handleConfirm" class="flex-1 py-3 bg-amber-500 rounded-xl font-black text-blue-900 shadow-lg shadow-amber-100">確定</button>
+        <button @click="$emit('close')" class="flex-1 py-3 bg-slate-100 rounded-xl font-black text-slate-400">{{ t.cancel }}</button>
+        <button @click="handleConfirm" class="flex-1 py-3 bg-amber-500 rounded-xl font-black text-blue-900 shadow-lg shadow-amber-100">{{ t.ok }}</button>
       </div>
     </div>
   </div>

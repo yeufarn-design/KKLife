@@ -3,6 +3,7 @@ import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChang
 import { getFirestore, doc, getDoc, setDoc, onSnapshot, getDocFromServer } from 'firebase/firestore';
 
 // Firebase configuration from environment variables (Information Isolation)
+// The configuration is injected by AI Studio at runtime.
 const firebaseConfig = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
   authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN,
@@ -13,20 +14,28 @@ const firebaseConfig = {
   messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID,
 };
 
-// Check for missing environment variables
-export const isConfigMissing = !firebaseConfig.apiKey || !firebaseConfig.projectId;
+// Check for missing environment variables or placeholders
+const isPlaceholder = (val: string | undefined) => 
+  !val || 
+  val === 'YOUR_API_KEY' || 
+  val === 'MY_FIREBASE_API_KEY' || 
+  val === 'AIzaSy...' || // Common prefix for placeholders
+  val.includes('TODO') ||
+  val.length < 10; // Real keys are usually longer
+
+export const isConfigMissing = isPlaceholder(firebaseConfig.apiKey) || isPlaceholder(firebaseConfig.projectId);
 
 if (isConfigMissing) {
   console.warn("Firebase configuration is missing in environment variables. Cloud sync is disabled.");
 }
 
 // Initialize Firebase SDK
-const app = initializeApp(firebaseConfig);
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
-export const auth = getAuth(app);
+export const app = !isConfigMissing ? initializeApp(firebaseConfig) : null;
+export const db = app ? getFirestore(app, firebaseConfig.firestoreDatabaseId) : null as any;
+export const auth = app ? getAuth(app) : null as any;
 
 // Set persistence to local to help with session loss on some mobile browsers
-if (!isConfigMissing) {
+if (app && auth) {
   setPersistence(auth, browserLocalPersistence).catch(err => console.error('Persistence error:', err));
 }
 
@@ -44,12 +53,18 @@ export const logout = () => signOut(auth);
 
 // Test connection
 async function testConnection() {
-  if (isConfigMissing) return; 
+  if (isConfigMissing || !app) return; 
   try {
-    await getDocFromServer(doc(db, 'test', 'connection'));
-  } catch (error) {
-    if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.error("Please check your Firebase configuration. The client is offline.");
+    // Use a timeout for the connection test to avoid long hangs
+    const testPromise = getDocFromServer(doc(db, 'test', 'connection'));
+    const timeoutPromise = new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 5000));
+    
+    await Promise.race([testPromise, timeoutPromise]);
+  } catch (error: any) {
+    if (error.message === 'timeout' || (error instanceof Error && error.message.includes('the client is offline'))) {
+      console.warn("Firebase is offline or configuration is incorrect. Switching to local mode.");
+    } else {
+      // Ignore other errors during connection test
     }
   }
 }

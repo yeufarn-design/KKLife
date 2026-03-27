@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { t } from '../i18n';
+
 const props = defineProps<{
   title: string;
   message: string;
@@ -17,8 +19,8 @@ defineEmits(['close', 'confirm']);
       </div>
       <p class="text-slate-600 text-sm mb-6 leading-relaxed">{{ message }}</p>
       <div class="flex gap-2">
-        <button @click="$emit('close')" class="flex-1 py-3 bg-slate-100 rounded-xl font-black text-slate-400 transition">取消</button>
-        <button @click="$emit('confirm')" class="flex-1 py-3 bg-amber-500 rounded-xl font-black text-blue-900 shadow-lg shadow-amber-100 transition">確定</button>
+        <button @click="$emit('close')" class="flex-1 py-3 bg-slate-100 rounded-xl font-black text-slate-400 transition">{{ t.cancel }}</button>
+        <button @click="$emit('confirm')" class="flex-1 py-3 bg-amber-500 rounded-xl font-black text-blue-900 shadow-lg shadow-amber-100 transition">{{ t.ok }}</button>
       </div>
     </div>
   </div>
