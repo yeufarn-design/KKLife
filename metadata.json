@@ -1,0 +1,5 @@
+{
+  "name": "Remix: KKLife to GitHub",
+  "description": "KKLife v2.2.3 - 已完成 Firebase 環境變數隔離與頻率限制優化，支援 GitHub 同步與 Cloud Run 部署",
+  "requestFramePermissions": []
+}

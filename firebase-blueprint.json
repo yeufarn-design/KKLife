@@ -1,0 +1,39 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "User Profile",
+      "description": "Basic user information",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "email": { "type": "string" },
+        "displayName": { "type": "string" },
+        "photoURL": { "type": "string" },
+        "lastLogin": { "type": "string", "format": "date-time" },
+        "role": { "type": "string", "enum": ["admin", "user"] }
+      },
+      "required": ["uid", "email"]
+    },
+    "UserData": {
+      "title": "User Data",
+      "description": "All module data for a specific user",
+      "type": "object",
+      "properties": {
+        "mounjaro": { "type": "object" },
+        "car": { "type": "object" },
+        "tutor": { "type": "object" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      }
+    }
+  },
+  "firestore": {
+    "/users/{uid}": {
+      "schema": "UserProfile",
+      "description": "User profile information"
+    },
+    "/userData/{uid}": {
+      "schema": "UserData",
+      "description": "User-specific application data"
+    }
+  }
+}
